@@ -169,7 +169,13 @@ ribbon. Common defaults:
 - Substantial re-release → `updated`
 - Otherwise → omit or set to `null`
 
-The script accepts either the display name or the slug and translates.
+The script accepts either the display name or the slug and translates. On read-back, TI may
+return the display name (or an object) instead of the slug, so the script normalises both sides
+to a slug before comparing; the raw returned value is always printed.
+
+**Taxonomy cache can lag the TI admin UI.** If the script warns that a custom-field option is
+unknown but TI accepted the write, the warning is advisory: add the option to `ti_taxonomy.json`
+so it stops warning.
 
 ---
 

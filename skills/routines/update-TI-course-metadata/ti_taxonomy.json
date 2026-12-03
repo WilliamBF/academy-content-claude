@@ -1,5 +1,5 @@
 {
-  "_comment": "Human-name -> API-value taxonomy cache for the update-TI-course-metadata skill. Update this file whenever Celonis Academy adds new tags or custom-field options in the TI admin UI. All UUIDs were captured 2026-07-27 from GET /incoming/v2/tags on the Celonis Academy TI instance.",
+  "_comment": "Human-name -> API-value taxonomy cache for the update-TI-course-metadata skill. Update this file whenever Celonis Academy adds new tags or custom-field options in the TI admin UI. All UUIDs were captured 2026-07-27 from GET /incoming/v2/tags on the Celonis Academy TI instance. Feature option Context Model and Role option Enterprise Architect added 2026-12-03 (TI accepted them while the cache still warned).",
 
   "audience_tags": {
     "_visibility_warning": "Audience tags control catalog visibility. Setting 'internal', 'public', 'customer', 'partner', or 'academic' makes the course immediately visible to everyone in that logged-in group. 'academy' is Academy-only and low-risk. Skill MUST warn and require explicit confirmation before writing visibility-triggering tags.",
@@ -63,13 +63,13 @@
       "api_key": "product",
       "ui_label": "Feature",
       "select": "multi",
-      "options": ["Studio", "Action Flows", "Data Integration", "AI", "Apps", "View", "Analysis", "PQL", "OCPM", "CPM"]
+      "options": ["Studio", "Action Flows", "Data Integration", "AI", "Apps", "View", "Analysis", "PQL", "OCPM", "CPM", "Context Model"]
     },
     "role": {
       "api_key": "role",
       "ui_label": "Role",
       "select": "multi",
-      "options": ["Data Analyst", "Data Engineer", "Value Architect", "Transformation Lead", "Project Manager", "Celonis (CoE) Lead", "Process Lead", "Business User", "Account Lead", "Champion"]
+      "options": ["Data Analyst", "Data Engineer", "Value Architect", "Transformation Lead", "Project Manager", "Celonis (CoE) Lead", "Process Lead", "Business User", "Account Lead", "Champion", "Enterprise Architect"]
     }
   },
 

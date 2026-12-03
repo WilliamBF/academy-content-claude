@@ -448,7 +448,15 @@ def cmd_update(base_url: str, api_key: str, group_id: str,
     for k in ("description", "metaTitle", "metaDescription", "ribbon"):
         if k in fields:
             got = after.get(k)
-            match = "OK" if got == fields[k] else "MISMATCH"
+            if k == "ribbon":
+                # TI may read the ribbon back as a display name ("New!") or an object rather
+                # than the slug we wrote. Normalise both sides to a slug before comparing.
+                cmp = got.get("slug") or got.get("name") if isinstance(got, dict) else got
+                if isinstance(cmp, str):
+                    cmp = translate_ribbon(cmp, taxonomy)
+                match = "OK" if cmp == fields[k] else "MISMATCH"
+            else:
+                match = "OK" if got == fields[k] else "MISMATCH"
             print(f"[{match}] {k}: {fields[k]!r} -> {got!r}")
     if "customFields" in fields:
         got = after.get("customFields", {})

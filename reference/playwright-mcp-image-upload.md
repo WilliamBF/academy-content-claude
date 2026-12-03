@@ -62,19 +62,21 @@ This is different from the Mode A/B pattern used in `fetch-celonis-docs` (which 
 4. **Title the page.** Only after the fresh page from Add Page → Text is open (never on an existing page that happens to be showing — a prior pilot typed a title into an old Text page by mistake; nothing saved, but re-do it via Add Page if it happens).
    Fill the "Page Title" textbox with a clear, dated title (e.g. `Image Upload 2026-10-16`).
 
-5. **Batch-upload images.** Work in batches of **about 10 images** per `browser_run_code_unsafe` call (larger batches hit the tool timeout, which resets the browser and loses every result from that call). For each image in a batch:
-   - **From the second image on, press `Enter` first** (`page.keyboard.press("Enter")`, before clicking the Image button). After an upload the new image stays selected, so Enter moves the caret to a new line below it and the next image lands after it rather than replacing it.
+5. **Pilot, then batch-upload images.** Upload the **first two images only** in one `browser_run_code_unsafe` call and check the result before continuing: both URLs came back, no Edit dialog is lingering (`div.redactor-modal.open`), and the two figures sit one below the other in the editor. Only then run the rest in batches of **about 10 images** per call (larger batches hit the tool timeout, which resets the browser and loses every result from that call). For each image:
+   - **Cancel any open Edit dialog** (`div.redactor-modal.open` → its `button.redactor-button-unstyled` with the text "Cancel").
+   - **Move the cursor to the end of the editor** with the selection API (`moveCursorToEnd` below), so the next image lands *below* the previous one. Do this before every image, including the first.
    - Click `a.re-button[data-re-name='image']`.
    - Wait for `div.upload-redactor-box` to appear.
    - Upload with `page.locator("input[type='file']").first().setInputFiles(path)` as the **primary** method — not a fallback. **Never** use the file-chooser-event pattern (`expect_file_chooser`) in a loop; it stalled and swallowed return values during the pilot.
    - Wait for the new figure to appear.
-   - **Dialog check:** if `div.redactor-modal.open` exists, click its `button.redactor-button-unstyled` whose text is "Cancel". Do this after every upload.
-   - **Do not click the uploaded figure and do not press ArrowDown.** Clicking `figure.redactor-uploaded-figure` opens the Edit dialog, and the image is already selected by default after an upload.
-   - Wrap each image in `try/catch` with short timeouts so one failure records `null` and the loop continues, and the call always returns results before the tool timeout.
+   - **Cancel any Edit dialog again** — one can still open after an upload.
+   - **Never click the uploaded figure** (`figure.redactor-uploaded-figure`): a click opens the Edit dialog. Don't press `Enter` or `ArrowDown` to move the cursor either; `moveCursorToEnd` does that.
+   - **Stop on the first failure.** Don't record `null` and carry on: return the results so far plus the actual error (filename and `e.message`), and report it to the user. Fix the cause, then resume from the failed file.
 
    **Notes:**
    - The upload popup (`div.upload-redactor-box`) closes by itself after a successful upload — no explicit close/Escape/force-hide step is needed.
    - `setInputFiles` accepts the Windows workspace path directly (e.g. `C:\Users\...\images\img1.png`), so no staging/copying into an uploads folder is needed.
+   - The editor selector in `moveCursorToEnd` (`.redactor-in`, with a `contenteditable` fallback) is unconfirmed — check it on the first pilot run and correct it here if needed.
 
    Example batch-upload pattern for one `browser_run_code_unsafe` call:
    ```javascript
@@ -83,20 +85,37 @@ This is different from the Mode A/B pattern used in `fetch-celonis-docs` (which 
      const modal = page.locator("div.redactor-modal.open");
      if (await modal.first().isVisible().catch(() => false)) {
        await modal.locator("button.redactor-button-unstyled", { hasText: "Cancel" }).first()
-         .click({ timeout: 2000 }).catch(() => {});
+         .click({ timeout: 2000 });
        await page.waitForTimeout(300);
      }
    }
 
+   async function moveCursorToEnd(page) {
+     // Selection API: collapse the caret to the end of the editor content.
+     const ok = await page.evaluate(() => {
+       const ed = document.querySelector(".redactor-in") ||
+                  document.querySelector("[contenteditable='true']");
+       if (!ed) return false;
+       ed.focus();
+       const range = document.createRange();
+       range.selectNodeContents(ed);
+       range.collapse(false);
+       const sel = window.getSelection();
+       sel.removeAllRanges();
+       sel.addRange(range);
+       return true;
+     });
+     if (!ok) throw new Error("editor element not found for moveCursorToEnd");
+   }
+
    async function uploadBatch(page, items) {
      // items: [{ path: "C:\\abs\\path\\img1.png", filename: "img1.png" }, ...]
-     // Keep to ~10 items per call.
+     // First call: pass only 2 items as a pilot. Then ~10 items per call.
      const results = {};
-     let first = true;
      for (const { path, filename } of items) {
        try {
-         if (!first) await page.keyboard.press("Enter"); // move below the still-selected previous image
-         first = false;
+         await cancelEditDialog(page);
+         await moveCursorToEnd(page);
          const before = await page.locator("figure.redactor-uploaded-figure img").count();
          await page.locator("a.re-button[data-re-name='image']").click({ timeout: 5000 });
          await page.locator("div.upload-redactor-box").waitFor({ state: "visible", timeout: 5000 });
@@ -108,20 +127,19 @@ This is different from the Mode A/B pattern used in `fetch-celonis-docs` (which 
          );
          await cancelEditDialog(page);
          const imgs = await page.locator("figure.redactor-uploaded-figure img").all();
-         const src = await imgs[imgs.length - 1].getAttribute("src");
-         results[filename] = src && src.endsWith("-" + filename) ? src : (src || null);
+         results[filename] = await imgs[imgs.length - 1].getAttribute("src");
        } catch (e) {
-         results[filename] = null; // record the failure, keep going; retry nulls in a later call
-         await cancelEditDialog(page).catch(() => {});
+         // Stop here and surface the real error; do not record null and continue.
+         return { results, error: { filename, message: String((e && e.message) || e) } };
        }
      }
-     return results;
+     return { results, error: null };
    }
    ```
 
 6. **Match filenames to URLs.** The CDN prepends a random prefix to each filename, so match with `url.endsWith('-' + filename)` rather than exact equality.
 
-7. **Write `cdn_map.json` incrementally.** Merge each batch's results into the map and write it to disk after every batch — not just at the end. This mirrors `image_uploader.py`'s own resume-by-skip contract: on a re-run, skip any filename already present with a truthy (non-null) value.
+7. **Write `cdn_map.json` incrementally.** Merge each batch's results into the map and write it to disk after every batch — not just at the end. This mirrors `image_uploader.py`'s own resume-by-skip contract: on a re-run, skip any filename already present with a truthy (non-null) value. Because the loop stops on the first failure, a batch's `results` only ever holds successes — merge them, then resume from the failed file once the cause is fixed.
 
 8. **Verify before saving.** Confirm every input filename has a mapped, non-null URL. Optionally spot-check one or two URLs with an HTTP request expecting 200. Report any unmapped files instead of silently proceeding to save.
 
